@@ -40,7 +40,7 @@ export default function RootLayout({
             pacovan<span>.</span>
           </Link>
           <p>© {new Date().getFullYear()} Pacovan Desenvolvimento</p>
-          <a href="/#inicio">Voltar ao início ↑</a>
+          <Link href="/#inicio">Voltar ao início ↑</Link>
         </footer>
       </body>
     </html>
