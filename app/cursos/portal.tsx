@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { FiArrowLeft, FiBookOpen, FiCalendar, FiCheckCircle, FiClock, FiPlus } from "react-icons/fi";
 import { carga, dataLocal, dias, gerarCalendario, minutos, novaAula, ordenarAulas, type Aula, type Curso, type Dados, type Horario, type Situacao, type Turma } from "./planejamento";
+import ImportarPDF, { aulaVazia } from "./importar-pdf";
 import styles from "./cursos.module.css";
 
 const chave = "pacovan-cursos-v1";
@@ -14,6 +15,9 @@ type Editor = { tipo: "curso"; curso?: Curso } | { tipo: "turma" } | { tipo: "au
 export default function Portal({ professor }: { professor: boolean }) {
   const [dados, setDados] = useState<Dados | null>(null);
   const [selecionada, selecionar] = useState("");
+  const [acesso, definirAcesso] = useState("");
+  const [erroAcesso, definirErroAcesso] = useState("");
+  const [alterandoCodigo, alterarCodigo] = useState(false);
   const [editor, editar] = useState<Editor>(null);
   const [filtro, filtrar] = useState("todas");
   const [mes, escolherMes] = useState("");
@@ -44,8 +48,10 @@ export default function Portal({ professor }: { professor: boolean }) {
       editar(null);
       informarErro("");
       avisar(mensagem);
+      return true;
     } catch {
-      informarErro("Não foi possível salvar a alteração. Confira se o navegador permite armazenamento local.");
+      informarErro("Não foi possível salvar a alteração. Confira a disponibilidade de espaço no navegador.");
+      return false;
     }
   }
 
@@ -55,7 +61,7 @@ export default function Portal({ professor }: { professor: boolean }) {
     editar(proximo);
   }
 
-  const turmas = dados?.turmas.filter((item) => professor || item.aulas.some((aula) => aula.publicada)) ?? [];
+  const turmas = dados?.turmas.filter((item) => professor || (acesso && item.codigo === acesso)) ?? [];
   const turma = turmas.find((item) => item.id === selecionada) ?? turmas[0];
   const curso = dados?.cursos.find((item) => item.id === turma?.cursoId);
   const aulas = turma?.aulas.filter((aula) => professor || aula.publicada) ?? [];
@@ -97,20 +103,38 @@ export default function Portal({ professor }: { professor: boolean }) {
             : [...anterior.cursos, cursoEditado],
         }), "Curso salvo.")} />}
 
-      {editor?.tipo === "turma" && dados && <TurmaForm cursos={dados.cursos} fechar={() => abrirEditor(null)} enviar={(novaTurma) => {
+      {editor?.tipo === "turma" && dados && <TurmaForm codigos={dados.turmas.map((item) => item.codigo)} cursos={dados.cursos} fechar={() => abrirEditor(null)} enviar={(novaTurma) => {
         salvar((anterior) => ({ ...anterior, turmas: [...anterior.turmas, novaTurma] }), "Turma cadastrada e calendário gerado.");
         selecionar(novaTurma.id);
+        alterarCodigo(false);
+        definirErroAcesso("");
         filtrar("todas");
         escolherMes("");
         buscar("");
       }} />}
 
-      {dados && <div className={styles.painel}>
+      {dados && !professor && !turma && <CodigoForm titulo="Entre na sua turma" rotulo="Acessar turma" erro={erroAcesso} enviar={(codigo) => {
+        if (dados.turmas.some((item) => item.codigo === codigo)) {
+          definirAcesso(codigo);
+          definirErroAcesso("");
+        } else {
+          definirErroAcesso("Código não encontrado neste navegador. Confira o código com o professor.");
+        }
+      }} />}
+      {dados && !professor && turma && <button className={styles.secundario} onClick={() => {
+        definirAcesso("");
+        filtrar("todas");
+        escolherMes("");
+        buscar("");
+      }}>Trocar de turma</button>}
+      {dados && (professor || turma) && <div className={styles.painel}>
         <aside className={styles.lateral}>
           <h2>Turmas</h2>
           {!turmas.length && <p>{professor ? "Nenhuma turma cadastrada." : "Nenhuma turma com aulas publicadas."}</p>}
           {turmas.map((item) => <button key={item.id} className={styles.turma} aria-pressed={item.id === turma?.id} onClick={() => {
             selecionar(item.id);
+            alterarCodigo(false);
+            definirErroAcesso("");
             abrirEditor(null);
             filtrar("todas");
             escolherMes("");
@@ -140,6 +164,13 @@ export default function Portal({ professor }: { professor: boolean }) {
                   document.getElementById("agenda-turma")?.scrollIntoView({ block: "start" });
                 }}><FiPlus /> Adicionar aula</button>}
               </div>
+              {professor && <div className={styles.acoes}>
+                <span>Código da turma: <strong>{turma.codigo ?? "Ainda não definido"}</strong></span>
+                <button className={styles.secundario} onClick={() => {
+                  alterarCodigo(!alterandoCodigo);
+                  definirErroAcesso("");
+                }}>{turma.codigo ? "Alterar código" : "Criar código"}</button>
+              </div>}
               <div className={styles.metricas}>
                 <div><FiCalendar /><strong>{aulas.length}</strong><span>{professor ? "No calendário" : "Publicadas"}</span></div>
                 <div><FiCheckCircle /><strong>{ministradas.length}</strong><span>Ministradas</span></div>
@@ -148,6 +179,21 @@ export default function Portal({ professor }: { professor: boolean }) {
               <div className={styles.progresso}><span>Progresso das aulas {professor ? "da turma" : "publicadas"}</span><strong>{progresso}%</strong></div>
               <progress value={progresso} max={100} aria-label="Progresso das aulas" />
             </div>
+            {professor && alterandoCodigo && <CodigoForm titulo="Código da turma" rotulo="Salvar código" erro={erroAcesso} enviar={(codigo) => {
+              if (dados.turmas.some((item) => item.id !== turma.id && item.codigo === codigo)) {
+                definirErroAcesso("Esse código já pertence a outra turma.");
+                return;
+              }
+              salvar((anterior) => ({ ...anterior, turmas: anterior.turmas.map((item) => item.id === turma.id ? { ...item, codigo } : item) }), "Código salvo.");
+              alterarCodigo(false);
+            }} />}
+            {professor && <ImportarPDF key={turma.id} aulas={aulas} aplicar={(planejadas) => salvar((anterior) => ({
+              ...anterior,
+              turmas: anterior.turmas.map((item) => item.id === turma.id ? {
+                ...item,
+                aulas: item.aulas.map((aula) => aulaVazia(aula) ? planejadas.find((plano) => plano.id === aula.id) ?? aula : aula),
+              } : item),
+            }), planejadas.some((aula) => aula.publicada) ? "Planejamento importado e publicado." : "Planejamento importado como rascunho.")} />}
             <div id="agenda-turma" className={styles.cabecalho}>
               <h2>Calendário de aulas</h2>
               <div className={styles.filtros}>
@@ -163,7 +209,7 @@ export default function Portal({ professor }: { professor: boolean }) {
               </div>
             </div>
             {editor?.tipo === "aula" && !aulas.some((aula) => aula.id === editor.aula.id) && <AulaForm key={editor.aula.id} aula={editor.aula} fechar={() => abrirEditor(null)} enviar={salvarAula} />}
-            {!aulasVisiveis.length && <p className={styles.vazio}>Nenhuma aula encontrada.</p>}
+            {!aulasVisiveis.length && <p className={styles.vazio}>{!professor && !aulas.length ? "O professor ainda não publicou aulas para esta turma." : "Nenhuma aula encontrada."}</p>}
             <div className={styles.agenda}>
               {aulasVisiveis.map((aula) => editor?.tipo === "aula" && editor.aula.id === aula.id ?
                 <AulaForm key={aula.id} aula={aula} fechar={() => abrirEditor(null)} enviar={salvarAula} /> :
@@ -224,7 +270,7 @@ function CursoForm({ curso, enviar, fechar }: { curso?: Curso; enviar: (curso: C
   </form>;
 }
 
-function TurmaForm({ cursos, enviar, fechar }: { cursos: Curso[]; enviar: (turma: Turma) => void; fechar: () => void }) {
+function TurmaForm({ cursos, codigos, enviar, fechar }: { cursos: Curso[]; codigos: (string | undefined)[]; enviar: (turma: Turma) => void; fechar: () => void }) {
   const [horarios, definirHorarios] = useState<Horario[]>([{ dia: 1, inicio: "19:00", fim: "21:00" }]);
   const [erro, informarErro] = useState("");
   const semanal = horarios.reduce((soma, h) => soma + Math.max(0, minutos(h.inicio, h.fim) || 0), 0);
@@ -236,6 +282,11 @@ function TurmaForm({ cursos, enviar, fechar }: { cursos: Curso[]; enviar: (turma
     const nome = texto(form, "nome");
     const inicio = texto(form, "inicio");
     if (!curso || !nome) return;
+    const codigo = texto(form, "codigo").toUpperCase();
+    if (codigos.includes(codigo)) {
+      informarErro("Esse código já pertence a outra turma.");
+      return;
+    }
     if (horarios.some((h) => minutos(h.inicio, h.fim) <= 0)) {
       informarErro("O fim de cada horário precisa ser posterior ao início.");
       return;
@@ -244,7 +295,7 @@ function TurmaForm({ cursos, enviar, fechar }: { cursos: Curso[]; enviar: (turma
       informarErro("Há horários sobrepostos no mesmo dia.");
       return;
     }
-    enviar({ id: crypto.randomUUID(), cursoId: curso.id, nome, inicio, horarios, aulas: gerarCalendario(inicio, curso.meses, horarios) });
+    enviar({ id: crypto.randomUUID(), cursoId: curso.id, nome, inicio, codigo, horarios, aulas: gerarCalendario(inicio, curso.meses, horarios) });
   }
 
   function alterarHorario(indice: number, valores: Partial<Horario>) {
@@ -257,6 +308,7 @@ function TurmaForm({ cursos, enviar, fechar }: { cursos: Curso[]; enviar: (turma
     <div className={styles.campos}>
       <label>Curso<select name="curso" required>{cursos.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label>
       <label>Nome da turma<input name="nome" placeholder="Ex. TI 2027 · Turma A" maxLength={120} required /></label>
+      <CampoCodigo />
       <label>Data de início<input name="inicio" type="date" min="1900-01-01" max="9995-12-31" required /></label>
     </div>
     <fieldset>
@@ -306,11 +358,27 @@ function AulaForm({ aula, enviar, fechar }: { aula: Aula; enviar: (aula: Aula) =
       <label>Fim<input name="fim" type="time" defaultValue={aula.fim} required /></label>
       <label>Situação<select name="situacao" defaultValue={aula.situacao}>{Object.entries(situacoes).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select></label>
     </div>
-    <label>Conteúdo programado<textarea name="conteudo" defaultValue={aula.conteudo} rows={3} maxLength={8000} /></label>
+    <label>Conteúdo programado<textarea name="conteudo" defaultValue={aula.conteudo} rows={3} maxLength={Math.max(8000, aula.conteudo.length)} /></label>
     <label>Atividade ou exercício<textarea name="atividade" defaultValue={aula.atividade} rows={2} maxLength={4000} /></label>
     <label>Registro do que foi abordado e pendências (visível no painel do professor)<textarea name="registro" defaultValue={aula.registro} rows={2} maxLength={4000} /></label>
     <label className={styles.checkbox}><input name="publicada" type="checkbox" defaultChecked={aula.publicada} /> Exibir na área do aluno</label>
     {erro && <p className={styles.erro} role="alert">{erro}</p>}
     <AcoesForm fechar={fechar} rotulo="Salvar aula" />
+  </form>;
+}
+
+function CampoCodigo() {
+  return <label>Código da turma<input name="codigo" placeholder="Ex. TI2027A" pattern={String.raw`[A-Za-z0-9\-]{4,32}`} title="Use de 4 a 32 letras, números ou hífens." autoComplete="off" required /></label>;
+}
+
+function CodigoForm({ titulo, rotulo, erro, enviar }: { titulo: string; rotulo: string; erro: string; enviar: (codigo: string) => void }) {
+  return <form className={styles.formulario} onSubmit={(event) => {
+    event.preventDefault();
+    enviar(texto(new FormData(event.currentTarget), "codigo").toUpperCase());
+  }}>
+    <h2>{titulo}</h2>
+    <CampoCodigo />
+    {erro && <p className={styles.erro} role="alert">{erro}</p>}
+    <div className={styles.acoes}><button type="submit" className={styles.primario}>{rotulo}</button></div>
   </form>;
 }

@@ -9,7 +9,7 @@ export type Aula = {
   situacao: Situacao; publicada: boolean;
 };
 export type Turma = {
-  id: string; cursoId: string; nome: string; inicio: string;
+  id: string; cursoId: string; nome: string; inicio: string; codigo?: string;
   horarios: Horario[]; aulas: Aula[];
 };
 export type Dados = { cursos: Curso[]; turmas: Turma[] };

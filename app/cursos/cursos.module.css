@@ -97,3 +97,7 @@
   .aula summary { grid-template-columns: minmax(74px, .55fr) minmax(0, 1fr); }
   .situacao { grid-column: 2; justify-self: start; }
 }
+
+.formulario h2 svg { display: inline-block; vertical-align: -.12em; color: var(--accent); }
+.formulario input[type=file]::file-selector-button { margin-right: 12px; padding: 5px 8px; color: var(--foreground); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+.formulario ol { list-style: decimal inside; max-height: 280px; overflow: auto; }
